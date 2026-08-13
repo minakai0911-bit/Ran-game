@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<!-- スマホの拡大防止・全画面最適化 -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>サイバーランナー</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@800;900&family=Zen+Kaku+Gothic+New:wght@700;900&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root {
+    --bg: #030208;
+    --gold: #ffea00;
+    --cyan: #00f0ff;
+    --pink: #ff007f;
+    --purple: #8a00ff;
+  }
+  /* スマホでの誤動作（長押し選択・拡大・引っ張り更新）を完全防止 */
+  * { 
+    box-sizing: border-box; 
+    user-select: none; 
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+    margin: 0; padding: 0; 
+  }
+  html, body {
+    font-family: 'Zen Kaku Gothic New', sans-serif;
+    background: var(--bg);
+    color: #fff;
+    overflow: hidden;
+    width: 100vw; height: 100vh;
+  }
+
+  #gameWrap {
+    position: relative;
+    width: 100vw; height: 100vh;
+    background: var(--bg);
+    overflow: hidden;
+  }
+  canvas { width: 100%; height: 100%; display: block; }
+
+  /* スピードライン・オーバーレイ */
+  .speed-overlay {
+    position: absolute; inset: 0; pointer-events: none; z-index: 5;
+    background: radial-gradient(circle, transparent 30%, rgba(255, 0, 127, 0.15) 70%, rgba(0, 240, 255, 0.35) 100%);
+    box-shadow: inset 0 0 140px rgba(0, 240, 255, 0.3);
+    mix-blend-mode: screen;
+  }
+
+  /* UI Layer */
+  .ui-layer {
+    position: absolute; inset: 0; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: space-between; padding: 15px;
+    z-index: 10;
+  }
+  .top-info {
+    display: flex; justify-content: space-around; align-items: center;
+    width: 100%; max-width: 460px; margin: 0 auto;
+    background: rgba(10, 5, 25, 0.85); backdrop-filter: blur(10px);
+    border: 2px solid var(--cyan); border-radius: 12px; padding: 10px 16px;
+    box-shadow: 0 0 20px rgba(0,240,255,0.4), inset 0 0 10px rgba(0,240,255,0.2);
+  }
+  .val { font-family: 'Orbitron', sans-serif; font-size: 1.4rem; font-weight: 900; color: var(--cyan); text-shadow: 0 0 10px var(--cyan); }
+  .val.gold { color: var(--gold); text-shadow: 0 0 10px var(--gold); }
+
+  .controls-hint {
+    font-size: 0.85rem; font-weight: 900; color: #ffffff; text-align: center;
+    background: rgba(15, 5, 30, 0.85); padding: 8px 18px; border-radius: 20px;
+    align-self: center; border: 1.5px solid var(--pink);
+    box-shadow: 0 0 15px rgba(255,0,127,0.4); letter-spacing: 1px;
+  }
+
+  .pop-text {
+    position: absolute; top: 35%; left: 50%; transform: translate(-50%, -50%);
+    font-family: 'Orbitron', sans-serif; font-size: 3rem; font-weight: 900;
+    color: var(--pink); text-shadow: 0 0 30px var(--pink), 0 0 10px #fff;
+    pointer-events: none; opacity: 0; z-index: 20;
+    text-align: center; white-space: nowrap;
+  }
+  .pop-text.show { animation: popAnim 0.8s ease-out; }
+  @keyframes popAnim {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+    30% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+    70% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(1.3); }
+  }
+
+  /* Overlay Screens */
+  .overlay-screen {
+    position: absolute; inset: 0; background: rgba(5, 3, 12, 0.94);
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    text-align: center; padding: 20px; z-index: 200; pointer-events: auto;
+    overflow-y: auto;
+  }
+  .overlay-screen h1 {
+    font-family: 'Orbitron', 'Zen Kaku Gothic New', sans-serif;
+    font-size: 2.8rem; font-weight: 900; color: #fff;
+    text-shadow: 0 0 20px var(--cyan), 0 0 40px var(--pink);
+    letter-spacing: 3px; margin-bottom: 15px;
+  }
+  
+  .btn-group { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; justify-content: center; align-items: center; }
+  
+  .btn {
+    font-family: 'Orbitron', 'Zen Kaku Gothic New', sans-serif; font-size: 1.1rem; font-weight: 900;
+    background: linear-gradient(135deg, var(--cyan), var(--pink)); color: #fff;
+    border: none; border-radius: 40px; padding: 12px 36px; cursor: pointer;
+    box-shadow: 0 0 25px rgba(0,240,255,0.6); transition: 0.2s ease;
+    letter-spacing: 1px; text-decoration: none; display: inline-block;
+  }
+  .btn.sub {
+    background: transparent; color: var(--cyan); border: 2px solid var(--cyan);
+    box-shadow: 0 0 15px rgba(0,240,255,0.3);
+  }
+  /* 投げ銭（OFUSE）用スペシャルボタン */
+  .btn.ofuse {
+    background: linear-gradient(135deg, var(--gold), #ffa000); color: #000;
+    box-shadow: 0 0 25px rgba(255,234,0,0.6);
+  }
+  .btn:active { transform: scale(0.95); }
+
+  /* リザルト画面UI（スマホ時に縦並びに可変） */
+  .result-container {
+    display: flex; gap: 15px; margin: 15px 0; width: 100%; max-width: 520px;
+  }
+  @media (max-width: 560px) {
+    .result-container { flex-direction: column; max-width: 340px; }
+    .overlay-screen h1 { font-size: 2.2rem; }
+    .btn { font-size: 1rem; padding: 10px 28px; }
+  }
+
+  .result-card {
+    flex: 1; background: rgba(15, 8, 35, 0.85); border: 2px solid var(--cyan);
+    border-radius: 14px; padding: 15px;
+    box-shadow: 0 0 25px rgba(0,240,255,0.3); text-align: left;
+  }
+  .result-card.ranking {
+    border-color: var(--pink); box-shadow: 0 0 25px rgba(255,0,127,0.3);
+  }
+  .card-title {
+    font-family: 'Orbitron', sans-serif; font-size: 0.85rem; font-weight: 900; color: #b0a0d0;
+    border-bottom: 1px solid rgba(255,255,255,0.15);
+    padding-bottom: 6px; margin-bottom: 10px; text-align: center; letter-spacing: 1px;
+  }
+  .result-row { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; }
+  .result-label { color: #b0a0d0; font-size: 0.8rem; }
+  .result-val { font-family: 'Orbitron', sans-serif; font-size: 1rem; font-weight: 800; color: #fff; }
+  
+  .score-display { text-align: center; margin: 8px 0; }
+  .score-val {
+    font-family: 'Orbitron', sans-serif; font-size: 2rem; font-weight: 900;
+    color: var(--gold); text-shadow: 0 0 20px var(--gold);
+  }
+
+  /* ランキング一覧 */
+  .rank-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 6px 10px; margin: 5px 0; border-radius: 6px; background: rgba(255,255,255,0.04);
+  }
+  .rank-num { font-family: 'Orbitron', sans-serif; font-weight: 900; font-size: 0.85rem; width: 35px; }
+  .rank-1 { color: var(--gold); text-shadow: 0 0 8px var(--gold); }
+  .rank-2 { color: #d0d0d0; }
+  .rank-3 { color: #cd7f32; }
+  .rank-score { font-family: 'Orbitron', sans-serif; font-weight: 800; font-size: 1rem; color: #fff; }
+</style>
+</head>
+<body>
+
+<div id="gameWrap">
+  <div class="speed-overlay"></div>
+  <div class="ui-layer">
+    <div class="top-info">
+      <div style="text-align: center;"><span style="font-size:0.6rem; color:#b0a0d0; display:block; font-family:'Orbitron';">SCORE</span><span class="val gold" id="scoreVal">0</span></div>
+      <div style="text-align: center;"><span style="font-size:0.6rem; color:#b0a0d0; display:block; font-family:'Orbitron';">STAGE</span><span class="val" id="stageVal">STAGE 1</span></div>
+      <div style="text-align: center;"><span style="font-size:0.6rem; color:#b0a0d0; display:block; font-family:'Orbitron';">GATE</span><span class="val" id="distVal">110m</span></div>
+    </div>
+    <div class="controls-hint">PC: [↑/Space] Jump | [↓/Shift] Slide<br>スマホ: 画面上部タップ/下部タップ</div>
+  </div>
+
+  <div class="pop-text" id="popText">STAGE CLEAR!</div>
+
+  <!-- スタート画面 -->
+  <div class="overlay-screen" id="startScreen">
+    <h1>サイバーランナー</h1>
+    <div class="controls-hint" style="margin: 15px 0 20px 0;">画面上部タップ: ジャンプ | 画面下部タップ: スライド</div>
+    <div class="btn-group">
+      <button class="btn" onclick="startGame()">出撃</button>
+    </div>
+  </div>
+
+  <!-- リザルト画面 -->
+  <div class="overlay-screen" id="resultScreen" style="display: none;">
+    <h1 style="color:var(--pink); text-shadow:0 0 30px var(--pink);">SYSTEM OVERRIDE</h1>
+    
+    <div class="result-container">
+      <div class="result-card">
+        <div class="card-title">RESULT STATS</div>
+        <div class="score-display">
+          <div style="font-size:0.7rem; color:#b0a0d0; font-family:'Orbitron';">FINAL SCORE</div>
+          <div class="score-val" id="resScore">0</div>
+        </div>
+        <div class="result-row">
+          <span class="result-label">到達ステージ</span>
+          <span class="result-val" id="resStage">STAGE 1</span>
+        </div>
+        <div class="result-row">
+          <span class="result-label">回避障害物数</span>
+          <span class="result-val" id="resObstacles">0 個</span>
+        </div>
+        <div class="result-row">
+          <span class="result-label">総走行距離</span>
+          <span class="result-val" id="resDistance">0 m</span>
+        </div>
+      </div>
+
+      <div class="result-card ranking">
+        <div class="card-title" style="color:var(--gold);">TOP RECORDS</div>
+        <div id="rankingList" style="margin-top: 5px;"></div>
+      </div>
+    </div>
+
+    <div class="btn-group">
+      <button class="btn" onclick="startGame()">RETRY</button>
+      <button class="btn sub" onclick="showStartScreen()">TITLE</button>
+      <!-- ★投げ銭（OFUSEなど）リンクボタン -->
+      <a href="https://ofuse.me/" target="_blank" class="btn ofuse">☕ 作者を応援</a>
+    </div>
+  </div>
+</div>
+
+<script>
+// ==========================================
+// 1. 効果音 (Web Audio API)
+// ==========================================
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+let windGain = null;
+
+function initAudio() {
+  if(!audioCtx) {
+    audioCtx = new AudioCtx();
+    const bufferSize = audioCtx.sampleRate * 2;
+    const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const output = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) output[i] = Math.random() * 2 - 1;
+
+    const whiteNoise = audioCtx.createBufferSource();
+    whiteNoise.buffer = noiseBuffer;
+    whiteNoise.loop = true;
+
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 400;
+
+    windGain = audioCtx.createGain();
+    windGain.gain.value = 0.05;
+
+    whiteNoise.connect(filter);
+    filter.connect(windGain);
+    windGain.connect(audioCtx.destination);
+    whiteNoise.start();
+  }
+}
+
+function updateWindSound(currentSpeed) {
+  if (windGain && audioCtx) {
+    windGain.gain.setTargetAtTime(Math.min(0.25, currentSpeed * 0.3), audioCtx.currentTime, 0.1);
+  }
+}
+
+function playSound(type) {
+  if(!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain); gain.connect(audioCtx.destination);
+
+  if (type === 'jump') {
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(200, now);
+    osc.frequency.exponentialRampToValueAtTime(600, now + 0.12);
+    gain.gain.setValueAtTime(0.25, now);
+    gain.gain.linearRampToValueAtTime(0, now + 0.12);
+    osc.start(now); osc.stop(now + 0.12);
+  } else if (type === 'slide') {
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.linearRampToValueAtTime(60, now + 0.15);
+    gain.gain.setValueAtTime(0.25, now);
+    gain.gain.linearRampToValueAtTime(0, now + 0.15);
+    osc.start(now); osc.stop(now + 0.15);
+  } else if (type === 'pass') {
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(587.33, now);
+    osc.frequency.setValueAtTime(880, now + 0.08);
+    gain.gain.setValueAtTime(0.2, now);
+    gain.gain.linearRampToValueAtTime(0, now + 0.15);
+    osc.start(now); osc.stop(now + 0.15);
+  } else if (type === 'stage_clear') {
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(440, now);
+    osc.frequency.setValueAtTime(554.37, now + 0.1);
+    osc.frequency.setValueAtTime(659.25, now + 0.2);
+    osc.frequency.setValueAtTime(880, now + 0.3);
+    gain.gain.setValueAtTime(0.4, now);
+    gain.gain.linearRampToValueAtTime(0, now + 0.5);
+    osc.start(now); osc.stop(now + 0.5);
+  }
+}
+
+// ==========================================
+// 2. 3Dシーン & ネオンサイバーシティ構築
+// ==========================================
+let scene, camera, renderer;
+let speedParticles = [];
+let cityGroup;
+const container = document.getElementById('gameWrap');
+
+function init3D() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x030208);
+  scene.fog = new THREE.FogExp2(0x030208, 0.004);
+
+  camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 500);
+  
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  container.appendChild(renderer.domElement);
+
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+  scene.add(ambientLight);
+
+  const dirLight = new THREE.DirectionalLight(0x00f0ff, 2.5);
+  dirLight.position.set(20, 40, 10);
+  scene.add(dirLight);
+
+  // コース床面
+  const roadGeo = new THREE.PlaneGeometry(12, 1000);
+  const roadMat = new THREE.MeshStandardMaterial({ color: 0x080514, roughness: 0.1, metalness: 0.8 });
+  const road = new THREE.Mesh(roadGeo, roadMat);
+  road.rotation.x = -Math.PI / 2;
+  road.position.z = -450;
+  scene.add(road);
+
+  // ネオンサイドライン
+  const edgeGeo = new THREE.BoxGeometry(0.4, 0.4, 1000);
+  const edgeMatCyan = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+  const edgeMatPink = new THREE.MeshBasicMaterial({ color: 0xff007f });
+  
+  const edgeL = new THREE.Mesh(edgeGeo, edgeMatCyan); edgeL.position.set(-6.1, 0.2, -450); scene.add(edgeL);
+  const edgeR = new THREE.Mesh(edgeGeo, edgeMatPink); edgeR.position.set(6.1, 0.2, -450); scene.add(edgeR);
+
+  // グリッド線
+  const gridHelper = new THREE.GridHelper(1000, 200, 0xff007f, 0x1f0d3d);
+  gridHelper.position.z = -450;
+  gridHelper.position.y = 0.02;
+  scene.add(gridHelper);
+
+  createCyberCity();
+
+  // スピード粒子
+  const partGeo = new THREE.BufferGeometry();
+  const partCount = 250;
+  const posArray = new Float32Array(partCount * 3);
+
+  for (let i = 0; i < partCount * 3; i += 3) {
+    posArray[i] = (Math.random() - 0.5) * 32;
+    posArray[i+1] = Math.random() * 14;
+    posArray[i+2] = -15 - Math.random() * 250;
+  }
+
+  partGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+  
+  const partMat = new THREE.PointsMaterial({
+    size: 0.35,
+    color: 0x00f0ff,
+    transparent: true,
+    opacity: 0.85
+  });
+
+  speedParticles = new THREE.Points(partGeo, partMat);
+  scene.add(speedParticles);
+}
+
+function createCyberCity() {
+  cityGroup = new THREE.Group();
+  const buildingBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const colors = [0x00f0ff, 0xff007f, 0x8a00ff];
+
+  for (let i = 0; i < 100; i++) {
+    const bGroup = new THREE.Group();
+    const width = 12 + Math.random() * 20;
+    const height = 45 + Math.random() * 120;
+    const depth = 12 + Math.random() * 22;
+
+    const side = Math.random() > 0.5 ? 1 : -1;
+    const x = side * (26 + Math.random() * 65);
+    const z = -Math.random() * 1000;
+
+    const bMat = new THREE.MeshStandardMaterial({
+      color: 0x05030e,
+      roughness: 0.2,
+      metalness: 0.9,
+      emissive: 0x020108
+    });
+    const building = new THREE.Mesh(buildingBoxGeo, bMat);
+    building.scale.set(width, height, depth);
+    building.position.set(0, height / 2, 0);
+
+    const edgesGeo = new THREE.EdgesGeometry(buildingBoxGeo);
+    const edgeColor = colors[Math.floor(Math.random() * colors.length)];
+    const edgesMat = new THREE.LineBasicMaterial({ color: edgeColor, linewidth: 1.5 });
+    const edges = new THREE.LineSegments(edgesGeo, edgesMat);
+    edges.scale.set(width, height, depth);
+    edges.position.set(0, height / 2, 0);
+
+    bGroup.add(building);
+    bGroup.add(edges);
+    bGroup.position.set(x, 0, z);
+
+    cityGroup.add(bGroup);
+  }
+  scene.add(cityGroup);
+}
+
+init3D();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ==========================================
+// 3. ゲーム状態
+// ==========================================
+let isRunning = false;
+
+const STAGE_5_SPEED = 0.282;
+let speed = STAGE_5_SPEED;
+
+let stage = 1;
+let runTime = 0;
+let stageDistance = 110;
+let currentDistance = 110;
+
+let currentScore = 0;
+let totalClearedObstacles = 0;
+let totalDistanceRun = 0;
+
+const player = {
+  y: 1.6, vy: 0, gravity: -0.016,
+  isGrounded: true,
+  isSliding: false,
+  slideTimer: 0,
+  jumpCount: 0,
+  maxJumps: 1
+};
+
+let obstacles = [];
+let goalGateMesh = null;
+
+// キーボード操作
+window.addEventListener('keydown', e => {
+  if (!isRunning) return;
+  if (e.code === 'ArrowUp' || e.code === 'Space') doJump();
+  if (e.code === 'ArrowDown' || e.code === 'KeyS' || e.code === 'ShiftLeft') doSlide();
+});
+
+// スマホタッチ操作
+window.addEventListener('touchstart', e => {
+  if (!isRunning) return;
+  initAudio();
+  const y = e.touches[0].clientY;
+  if (y < window.innerHeight / 2) doJump();
+  else doSlide();
+}, { passive: true });
+
+function doJump() {
+  if (player.isGrounded && player.jumpCount < player.maxJumps) {
+    player.vy = 0.28;
+    player.isGrounded = false;
+    player.isSliding = false;
+    player.jumpCount++;
+    playSound('jump');
+  }
+}
+
+function doSlide() {
+  if (player.isGrounded && !player.isSliding) {
+    player.isSliding = true;
+    player.slideTimer = 26;
+    playSound('slide');
+  }
+}
+
+// ==========================================
+// 4. サイバー障害物生成
+// ==========================================
+function createStyledBlock(w, h, d, bodyColor = 0x0e0826, edgeColor = 0x00f0ff) {
+  const group = new THREE.Group();
+  
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const mat = new THREE.MeshStandardMaterial({ 
+    color: bodyColor, 
+    roughness: 0.2,
+    metalness: 0.5,
+    emissive: 0x050212
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.y = h / 2;
+  group.add(mesh);
+
+  const edgesGeo = new THREE.EdgesGeometry(geo);
+  const edgesMat = new THREE.LineBasicMaterial({ color: edgeColor, linewidth: 2 });
+  const edges = new THREE.LineSegments(edgesGeo, edgesMat);
+  edges.position.y = h / 2;
+  group.add(edges);
+
+  return group;
+}
+
+function createSingleObstacle(type, height = 1.2, depth = 16.0) {
+  if (type === 'JUMP_BLOCK') {
+    const mesh = createStyledBlock(11.5, height, depth, 0x0d0822, 0x00f0ff);
+    return {
+      mesh,
+      type,
+      subBoxes: [
+        { relMinZ: -depth/2, relMaxZ: depth/2, topY: height, isWalkable: true }
+      ]
+    };
+  } else if (type === 'HIGH_WALL') {
+    const group = new THREE.Group();
+    const wallGeo = new THREE.BoxGeometry(11.5, 6, 0.8);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xff007f, emissive: 0xaa0055, roughness: 0.2 });
+    const wall = new THREE.Mesh(wallGeo, mat);
+    wall.position.y = 5.0;
+    group.add(wall);
+
+    const edgesGeo = new THREE.EdgesGeometry(wallGeo);
+    const edgesMat = new THREE.LineBasicMaterial({ color: 0xffea00, linewidth: 2 });
+    const edges = new THREE.LineSegments(edgesGeo, edgesMat);
+    edges.position.y = 5.0;
+    group.add(edges);
+
+    return {
+      mesh: group,
+      type,
+      subBoxes: [
+        { relMinZ: -0.4, relMaxZ: 0.4, topY: 8.0, isWalkable: false }
+      ]
+    };
+  }
+}
+
+function createGoalGate() {
+  const gateGroup = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x00aaff, roughness: 0.1 });
+
+  const pillarL = new THREE.Mesh(new THREE.BoxGeometry(1.8, 12, 1.8), mat);
+  pillarL.position.set(-5.5, 6, 0);
+  const pillarR = new THREE.Mesh(new THREE.BoxGeometry(1.8, 12, 1.8), mat);
+  pillarR.position.set(5.5, 6, 0);
+
+  const topBar = new THREE.Mesh(new THREE.BoxGeometry(12.8, 2.5, 1.8), mat);
+  topBar.position.set(0, 11, 0);
+
+  const portalGeo = new THREE.PlaneGeometry(9.2, 10);
+  const portalMat = new THREE.MeshBasicMaterial({ color: 0xff007f, transparent: true, opacity: 0.5, side: THREE.DoubleSide });
+  const portal = new THREE.Mesh(portalGeo, portalMat);
+  portal.position.set(0, 5, 0);
+
+  gateGroup.add(pillarL, pillarR, topBar, portal);
+  return gateGroup;
+}
+
+function getRandomSpacing() {
+  return Math.floor(Math.random() * (60 - 40 + 1)) + 40;
+}
+
+function buildStageLayout() {
+  obstacles.forEach(o => scene.remove(o.mesh));
+  obstacles = [];
+
+  if (goalGateMesh) scene.remove(goalGateMesh);
+
+  let currentZ = -50;
+  const totalObstacleGroups = Math.min(15, 8 + Math.floor(stage / 2));
+  let maxStepsForStage = Math.min(4, stage);
+
+  for (let i = 0; i < totalObstacleGroups; i++) {
+    const currentSpacing = getRandomSpacing();
+
+    let stepsToSpawn = 1;
+    const multiStepProbability = 0.70;
+
+    if (maxStepsForStage > 1 && Math.random() < multiStepProbability) {
+      stepsToSpawn = Math.floor(Math.random() * (maxStepsForStage - 1)) + 2;
+    }
+
+    if (stepsToSpawn >= 2) {
+      let stepHeights = [];
+      if (stepsToSpawn === 2) stepHeights = [1.2, 2.4];
+      else if (stepsToSpawn === 3) stepHeights = [1.2, 2.4, 3.6];
+      else if (stepsToSpawn === 4) stepHeights = [1.2, 2.4, 3.6, 4.8];
+
+      const blockLength = 16.0;
+      const stepSpacing = 16.3;
+
+      for (let s = 0; s < stepsToSpawn; s++) {
+        const obsData = createSingleObstacle('JUMP_BLOCK', stepHeights[s], blockLength);
+        const zPos = currentZ - (s * stepSpacing);
+        obsData.mesh.position.z = zPos;
+        scene.add(obsData.mesh);
+
+        obstacles.push({
+          mesh: obsData.mesh,
+          type: obsData.type,
+          subBoxes: obsData.subBoxes,
+          z: zPos,
+          passed: false
+        });
+      }
+
+      currentZ -= ((stepsToSpawn - 1) * stepSpacing) + currentSpacing;
+    } 
+    else {
+      const highWallProbability = (stage >= 2) ? 0.80 : 0.50;
+      const type = (Math.random() < highWallProbability) ? 'HIGH_WALL' : 'JUMP_BLOCK';
+      
+      const obsData = createSingleObstacle(type, 1.2, 16.0);
+      obsData.mesh.position.z = currentZ;
+      scene.add(obsData.mesh);
+
+      obstacles.push({
+        mesh: obsData.mesh,
+        type: obsData.type,
+        subBoxes: obsData.subBoxes,
+        z: currentZ,
+        passed: false
+      });
+
+      currentZ -= currentSpacing;
+    }
+  }
+
+  stageDistance = Math.abs(currentZ) + 50;
+  goalGateMesh = createGoalGate();
+  goalGateMesh.position.set(0, 0, -stageDistance);
+  scene.add(goalGateMesh);
+
+  currentDistance = stageDistance;
+  updateUI();
+}
+
+// ==========================================
+// 5. 画面管理
+// ==========================================
+function showStartScreen() {
+  document.getElementById('resultScreen').style.display = 'none';
+  document.getElementById('startScreen').style.display = 'flex';
+}
+
+// ==========================================
+// 6. スコア管理
+// ==========================================
+function getHighScores() {
+  const scores = localStorage.getItem('cyber_runner_high_scores');
+  return scores ? JSON.parse(scores) : [0, 0, 0];
+}
+
+function saveScore(newScore) {
+  let scores = getHighScores();
+  scores.push(newScore);
+  scores.sort((a, b) => b - a);
+  scores = scores.slice(0, 3);
+  localStorage.setItem('cyber_runner_high_scores', JSON.stringify(scores));
+  return scores;
+}
+
+function renderRanking(scores) {
+  const listEl = document.getElementById('rankingList');
+  listEl.innerHTML = '';
+  const ranks = ['1st', '2nd', '3rd'];
+  const rankClasses = ['rank-1', 'rank-2', 'rank-3'];
+
+  scores.forEach((sc, idx) => {
+    const item = document.createElement('div');
+    item.className = 'rank-item';
+    item.innerHTML = `
+      <span class="rank-num ${rankClasses[idx]}">${ranks[idx]}</span>
+      <span class="rank-score">${sc.toLocaleString()} pts</span>
+    `;
+    listEl.appendChild(item);
+  });
+}
+
+// ==========================================
+// 7. メインループ & 物理判定
+// ==========================================
+function startGame() {
+  initAudio();
+  document.getElementById('startScreen').style.display = 'none';
+  document.getElementById('resultScreen').style.display = 'none';
+
+  stage = 1;
+  speed = STAGE_5_SPEED;
+
+  currentScore = 0;
+  totalClearedObstacles = 0;
+  totalDistanceRun = 0;
+
+  player.y = 1.6; player.vy = 0; player.jumpCount = 0;
+
+  buildStageLayout();
+  isRunning = true;
+  animate();
+}
+
+function update() {
+  runTime += 0.1;
+  updateWindSound(speed);
+
+  const moveStep = speed * 2.2;
+  currentDistance = Math.max(0, currentDistance - moveStep * 0.5);
+  totalDistanceRun += moveStep * 0.5;
+
+  currentScore = Math.floor(totalDistanceRun * 10) + (totalClearedObstacles * 500);
+
+  let floorY = player.isSliding ? 0.6 : 1.6;
+  let currentBlockTop = 0;
+
+  // 障害物移動
+  obstacles.forEach(o => {
+    o.z += moveStep;
+    o.mesh.position.z = o.z;
+
+    o.subBoxes.forEach(box => {
+      const absMinZ = o.z + box.relMinZ;
+      const absMaxZ = o.z + box.relMaxZ;
+
+      if (absMaxZ >= -0.4 && absMinZ <= 0.4) {
+        const requiredEyeHeight = box.topY + (player.isSliding ? 0.6 : 1.6);
+
+        if (box.isWalkable && player.y >= requiredEyeHeight - 0.60) {
+          if (box.topY > currentBlockTop) {
+            currentBlockTop = box.topY;
+          }
+        } else {
+          if (o.type === 'HIGH_WALL' && player.isSliding && player.y <= 0.8) {
+            // 安全通過
+          } else {
+            gameOver();
+          }
+        }
+      }
+    });
+
+    if (o.z > 8.0 && !o.passed) {
+      o.passed = true;
+      totalClearedObstacles++;
+      playSound('pass');
+      updateUI();
+    }
+  });
+
+  // 背景ビル群の高速流し
+  const bgSpeed = moveStep * 0.75;
+  cityGroup.children.forEach(bGroup => {
+    bGroup.position.z += bgSpeed;
+    if (bGroup.position.z > 40) {
+      bGroup.position.z -= 1000;
+    }
+  });
+
+  floorY += currentBlockTop;
+
+  player.vy += player.gravity;
+  player.y += player.vy;
+
+  if (player.y <= floorY) {
+    player.y = floorY;
+    player.vy = 0;
+    player.isGrounded = true;
+    player.jumpCount = 0;
+  } else {
+    player.isGrounded = false;
+  }
+
+  if (player.isSliding) {
+    player.slideTimer--;
+    if (player.slideTimer <= 0) player.isSliding = false;
+  }
+
+  // 走る躍動感（頭上下揺れ）
+  const headBob = player.isGrounded ? Math.sin(runTime * 1.8) * 0.06 : 0;
+  camera.position.set(0, player.y + headBob, 0);
+
+  // ダイナミックFOV演出
+  const targetFov = 78 + (speed * 30) + (player.isSliding ? 12 : 0);
+  camera.fov += (targetFov - camera.fov) * 0.12;
+  camera.updateProjectionMatrix();
+
+  if (goalGateMesh) {
+    goalGateMesh.position.z += moveStep;
+    if (goalGateMesh.position.z >= 0) {
+      nextStage();
+    }
+  }
+
+  // スピードパーティクル
+  const positions = speedParticles.geometry.attributes.position.array;
+  for (let i = 2; i < positions.length; i += 3) {
+    positions[i] += speed * 12;
+    if (positions[i] > -10) positions[i] = -250;
+  }
+  speedParticles.geometry.attributes.position.needsUpdate = true;
+
+  updateUI();
+}
+
+function nextStage() {
+  stage++;
+  speed = STAGE_5_SPEED;
+
+  playSound('stage_clear');
+  showPopText(`STAGE ${stage} START!`);
+
+  buildStageLayout();
+}
+
+function showPopText(text) {
+  const el = document.getElementById('popText');
+  el.textContent = text;
+  el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
+}
+
+function gameOver() {
+  isRunning = false;
+  if (windGain) windGain.gain.value = 0;
+
+  const topScores = saveScore(currentScore);
+  renderRanking(topScores);
+
+  document.getElementById('resScore').textContent = currentScore.toLocaleString();
+  document.getElementById('resStage').textContent = `STAGE ${stage}`;
+  document.getElementById('resObstacles').textContent = `${totalClearedObstacles} 個`;
+  document.getElementById('resDistance').textContent = `${Math.floor(totalDistanceRun)} m`;
+
+  document.getElementById('resultScreen').style.display = 'flex';
+}
+
+function updateUI() {
+  document.getElementById('scoreVal').textContent = currentScore.toLocaleString();
+  document.getElementById('stageVal').textContent = `STAGE ${stage}`;
+  document.getElementById('distVal').textContent = `${Math.ceil(currentDistance)}m`;
+}
+
+function animate() {
+  if (!isRunning) return;
+  update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+</script>
+</body>
+</html>
